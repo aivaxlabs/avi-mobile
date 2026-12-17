@@ -351,11 +351,14 @@ actor ProjectIconLoader: CoalescedLoaderActor {
     }
 #endif
     let contact = server.persistenceID
+    let waitForContact: @Sendable () async -> Void = {
+      await ServerContact.shared.next(from: contact)
+    }
     return try await NetworkRetry.run(
       idempotency: .idempotent,
       label: "GET project icon",
-      reachable: isServerRoute ? { @Sendable in await ServerContact.shared.next(from: contact) } : nil
-    ) { _ throws(OpenCodeClientError) in
+      reachable: isServerRoute ? waitForContact : nil
+    ) { _ async throws(OpenCodeClientError) -> (Data, URLResponse) in
       do {
         // Both server and external icon fetches use LinkPreviewTransport.fetch,
         // which refuses HTTP redirects (so auth headers never follow a redirect)
