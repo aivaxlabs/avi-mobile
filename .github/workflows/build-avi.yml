@@ -123,6 +123,8 @@ jobs:
     if: inputs.platform != 'android'
     environment: ${{ github.ref == 'refs/heads/dev' && 'avi-signing' || 'avi-unsigned' }}
     runs-on: xcode-27
+    outputs:
+      ipa-artifact: ${{ steps.upload-ipa.outputs.artifact-id }}
     timeout-minutes: 120
     env:
       APP_STORE: '1'
@@ -153,8 +155,13 @@ jobs:
       - name: Test Avi and OpenCode pairing on the hosted simulator
         working-directory: ios
         run: |
+          simulator=$(xcrun simctl list devices available --json | jq -er '
+            [.devices | to_entries[] | select(.key | contains("SimRuntime.iOS-"))
+             | select((.key | split("iOS-")[1] | split("-")[0] | tonumber) >= 26)
+             | .value[] | select(.name | startswith("iPhone"))]
+            | sort_by(.name | endswith("Pro Max")) | last.udid')
           xcodebuild test -project OpenCode.xcodeproj -scheme OpenCode -testPlan Unit \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=latest' \
+            -destination "platform=iOS Simulator,id=$simulator" \
             -resultBundlePath "$RUNNER_TEMP/AviTests.xcresult" \
             -only-testing:OpenCodeTests/AviSurfaceTests \
             -only-testing:OpenCodeTests/AviFeatureTests \
@@ -256,6 +263,7 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload-ipa
         with:
           name: ${{ steps.ipa.outputs.name }}-ipa-${{ github.run_attempt }}
           path: |
@@ -264,3 +272,68 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+
+  altstore:
+    needs: ios
+    if: github.repository == 'aivaxlabs/avi-mobile' && github.event_name == 'push' && github.ref == 'refs/heads/avi-orpc-validation'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: avi-altstore-classic
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/altstore
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.ios.outputs.ipa-artifact }}
+          merge-multiple: true
+          path: classic
+      - name: Verify the device archive and derive Classic metadata
+        working-directory: classic
+        run: |
+          sha256sum --check SHA256SUMS
+          python3 -m unittest discover -s ../.github/altstore
+          python3 ../.github/altstore/source.py avi-unsigned.ipa "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT"
+      - name: Publish the versioned IPA before updating the stable source
+        working-directory: classic
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          current=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo 'A newer commit supersedes this build.'
+            exit 0
+          fi
+          ipa="Avi-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT.ipa"
+          url=$(jq -er .sourceURL source.json)
+          if gh release view altstore --json isPrerelease --jq .isPrerelease > channel; then
+            grep -qx true channel
+            gh release upload altstore "$ipa"
+          else
+            gh release create altstore "$ipa" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title 'Avi Mobile · AltStore Classic' --notes "Add this source in AltStore Classic (iOS 26+): $url"
+          fi
+          curl -fsSL --retry 4 --retry-all-errors "$(jq -er '.apps[0].versions[0].downloadURL' source.json)" -o public.ipa
+          cmp "$ipa" public.ipa
+          # 2026-12-17: Stage the manifest first. A failed upload must not remove the active feed.
+          candidate="source-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+          cp source.json "$candidate"
+          gh release upload altstore "$candidate"
+          release=$(gh api "repos/$GH_REPO/releases/tags/altstore" --jq .id)
+          assets=$(gh api --paginate --slurp "repos/$GH_REPO/releases/$release/assets?per_page=100")
+          next=$(jq -er --arg file "$candidate" '.[][] | select(.name == $file) | .url' <<< "$assets")
+          old=$(jq -r '.[][] | select(.name == "source.json") | .url' <<< "$assets")
+          if [[ -n "$old" ]]; then
+            gh api -X PATCH "$old" -f name="previous-$candidate" --silent
+          fi
+          if ! gh api -X PATCH "$next" -f name=source.json --silent; then
+            if [[ -n "$old" ]]; then gh api -X PATCH "$old" -f name=source.json --silent; fi
+            exit 1
+          fi
+          curl -fsSL --retry 4 --retry-all-errors "$url" -o public.json
+          cmp source.json public.json
+          echo "AltStore Classic source: $url" >> "$GITHUB_STEP_SUMMARY"

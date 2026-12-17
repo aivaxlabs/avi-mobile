@@ -1,6 +1,6 @@
 # Build Avi Mobile
 
-Once [build-avi.yml](.github/workflows/build-avi.yml) is on the default branch (`dev`), open **Actions → Build Avi Mobile → Run workflow**. Choose `both`, `android` or `ios`. GitHub must allow Actions and hosted Linux/macOS runners for the fork. A push to the dedicated `avi-orpc-validation` branch also runs both unsigned builds without changing `dev`. Neither path is a release. Both jobs run the shared tests and focused Avi and OpenCode pairing tests before packaging. It does not push tags, publish to stores, deploy the relay or update GitHub Releases. The inherited release, debug pre-release and relay publication jobs are restricted to the upstream repository.
+Once [build-avi.yml](.github/workflows/build-avi.yml) is on the default branch (`dev`), open **Actions → Build Avi Mobile → Run workflow**. Choose `both`, `android` or `ios`. GitHub must allow Actions and hosted Linux/macOS runners for the fork. A push to the dedicated `avi-orpc-validation` branch also runs both unsigned builds without changing `dev`. Both jobs run the shared tests and focused Avi and OpenCode pairing tests before packaging. Only pushes to the validation branch in `aivaxlabs/avi-mobile` can update the public `altstore` prerelease after iOS succeeds. This does not publish to stores or deploy the relay. The inherited release, debug pre-release and relay publication jobs are restricted to the upstream repository.
 
 Download each successful job's ZIP under **Artifacts** within seven days. Extract it and run `shasum -a 256 -c SHA256SUMS` (or `sha256sum -c SHA256SUMS`) in the extracted folder. Compare with the workflow summary.
 
@@ -10,6 +10,16 @@ Download each successful job's ZIP under **Artifacts** within seven days. Extrac
 | `avi-signed.apk` | Android sideload package. Updates require the same application ID and signing key. |
 | `avi-unsigned.ipa` | Device build for inspection or later signing, not installable as-is and not a simulator app. |
 | `avi-signed.ipa` | Apple Distribution export for App Store Connect. **Not** ad hoc, directly installable or uploaded. |
+
+## AltStore Classic (iOS 26+)
+
+After the first successful `altstore` job, open **Browse → Sources → +** in AltStore Classic, paste the URL below and choose **Avi Mobile**. Use AltServer for signing and refresh. This is not a notarized AltStore PAL distribution.
+
+```text
+https://github.com/aivaxlabs/avi-mobile/releases/download/altstore/source.json
+```
+
+The job checks the original unsigned IPA checksum, creates a separate app (`net.aivax.avi.mobile`) without the Share, Notifications or Widgets extensions, and derives permissions, size and hash from that final package. Each push advances the Classic version (`1.0.<workflow run number>`). The job verifies the public IPA before updating the JSON. The full device archive remains available as a CI artifact. Only use the source if you trust changes pushed to `avi-orpc-validation`.
 
 ## Optional signing
 
