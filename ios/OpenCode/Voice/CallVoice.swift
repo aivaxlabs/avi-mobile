@@ -370,9 +370,10 @@ actor VoicePreviewCoordinator {
 }
 
 @MainActor
-private final class VoicePreviewAudioPlayer: NSObject, AVAudioPlayerDelegate {
+private final class VoicePreviewAudioPlayer {
   fileprivate static let shared = VoicePreviewAudioPlayer()
 
+  private var playback: PlaybackDelegate?
   private var player: AVAudioPlayer?
   private var continuation: CheckedContinuation<Void, any Error>?
 
@@ -390,7 +391,9 @@ private final class VoicePreviewAudioPlayer: NSObject, AVAudioPlayerDelegate {
     } catch {
       throw VoicePreviewError.failed
     }
-    audioPlayer.delegate = self
+    let delegate = PlaybackDelegate()
+    delegate.owner = self
+    audioPlayer.delegate = delegate
     audioPlayer.prepareToPlay()
     guard audioPlayer.play() else {
 #if DEBUG
@@ -401,6 +404,7 @@ private final class VoicePreviewAudioPlayer: NSObject, AVAudioPlayerDelegate {
 #endif
       throw VoicePreviewError.failed
     }
+    playback = delegate
     player = audioPlayer
     try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
@@ -408,6 +412,7 @@ private final class VoicePreviewAudioPlayer: NSObject, AVAudioPlayerDelegate {
       }
     } onCancel: {
       Task { @MainActor in
+        guard self.playback === delegate else { return }
         self.stop()
       }
     }
@@ -416,6 +421,7 @@ private final class VoicePreviewAudioPlayer: NSObject, AVAudioPlayerDelegate {
   func stop() {
     player?.stop()
     player?.delegate = nil
+    playback = nil
     player = nil
     if let continuation {
       self.continuation = nil
@@ -423,12 +429,18 @@ private final class VoicePreviewAudioPlayer: NSObject, AVAudioPlayerDelegate {
     }
   }
 
-  nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-    Task { @MainActor in
-      guard self.player === player else { return }
-      self.player = nil
-      if let continuation = self.continuation {
-        self.continuation = nil
+  // 2026-12-17: Each playback has its own delegate so a delayed callback cannot finish a newer preview.
+  @MainActor
+  private final class PlaybackDelegate: NSObject, AVAudioPlayerDelegate {
+    weak var owner: VoicePreviewAudioPlayer?
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+      Task { @MainActor in
+        guard let owner = self.owner, owner.playback === self else { return }
+        owner.playback = nil
+        owner.player = nil
+        guard let continuation = owner.continuation else { return }
+        owner.continuation = nil
         if flag {
           continuation.resume()
         } else {
@@ -436,10 +448,10 @@ private final class VoicePreviewAudioPlayer: NSObject, AVAudioPlayerDelegate {
         }
       }
     }
-  }
 
-  nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error _: (any Error)?) {
-    audioPlayerDidFinishPlaying(player, successfully: false)
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error _: (any Error)?) {
+      audioPlayerDidFinishPlaying(player, successfully: false)
+    }
   }
 
 #if DEBUG
