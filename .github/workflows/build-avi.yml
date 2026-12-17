@@ -1,0 +1,266 @@
+name: Build Avi Mobile
+
+on:
+  push:
+    branches: [avi-orpc-validation]
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        description: Build for
+        options: [both, android, ios]
+        default: both
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  android:
+    if: inputs.platform != 'ios'
+    environment: ${{ github.ref == 'refs/heads/dev' && 'avi-signing' || 'avi-unsigned' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Prepare Android SDK and NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.1' 'build-tools;37.0.0'
+          test -d "$ANDROID_NDK_HOME/toolchains/llvm"
+          echo "$ANDROID_HOME/build-tools/37.0.0" >> "$GITHUB_PATH"
+
+      - name: Test and bind Avi for Android
+        working-directory: packages/avi
+        run: |
+          go test ./...
+          bash build.sh android
+          test -s ../../android/app/libs/avi.aar
+
+      - name: Assemble release APK
+        working-directory: android
+        env:
+          OC_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          ./gradlew --no-daemon :app:testDebugUnitTest \
+            --tests ai.opencode.app.avi.AviFeatureTests \
+            --tests ai.opencode.app.avi.AviSurfaceTests \
+            --tests ai.opencode.app.FirstComputerPairingTests \
+            --tests ai.opencode.app.PairingPasteTests \
+            :app:assembleRelease
+          mkdir "$RUNNER_TEMP/out"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/out/avi-unsigned.apk"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: avi-android-ui-${{ github.run_attempt }}
+          path: android/app/build/reports/avi/*.png
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Sign APK when configured on dev
+        if: github.ref == 'refs/heads/dev'
+        env:
+          KEYSTORE: ${{ secrets.AVI_ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.AVI_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -z "$KEYSTORE$STORE_PASSWORD" ]]; then exit 0; fi
+          : "${KEYSTORE:?Missing keystore}" "${STORE_PASSWORD:?Missing password}"
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          base64 --decode <<< "$KEYSTORE" > "$key"
+          unset KEYSTORE
+          cd "$RUNNER_TEMP/out"
+          apksigner sign --ks "$key" --ks-type PKCS12 --ks-pass env:STORE_PASSWORD \
+            --key-pass env:STORE_PASSWORD --out avi-signed.apk avi-unsigned.apk
+          apksigner verify --verbose avi-signed.apk
+          rm avi-unsigned.apk
+
+      - name: Validate APK
+        id: apk
+        run: |
+          cd "$RUNNER_TEMP/out"
+          if [[ -f avi-signed.apk ]]; then
+            name=avi-signed
+          else
+            name=avi-unsigned
+            echo '::warning::Unsigned APK. Sign before installing.'
+          fi
+          file="$name.apk"
+          unzip -tq "$file"
+          unzip -Z1 "$file" | grep -Fx 'classes.dex'
+          unzip -Z1 "$file" | grep -Fx 'lib/arm64-v8a/libgojni.so'
+          aapt2 dump badging "$file" | grep '^package: name='
+          zipalign -c -P 16 4 "$file"
+          sha256sum "$file" | tee SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.apk.outputs.name }}-apk-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/out/${{ steps.apk.outputs.name }}.apk
+            ${{ runner.temp }}/out/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  ios:
+    if: inputs.platform != 'android'
+    environment: ${{ github.ref == 'refs/heads/dev' && 'avi-signing' || 'avi-unsigned' }}
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      APP_STORE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+
+      - name: Test and bind Avi for iOS
+        working-directory: packages/avi
+        run: |
+          xcodebuild -version
+          go test ./...
+          bash build.sh ios
+          test -s ../../ios/Avi.xcframework/Info.plist
+
+      - name: Generate Keel project and resolve packages
+        working-directory: ios
+        run: |
+          scripts/ensure-project.sh
+          xcodebuild -resolvePackageDependencies -project OpenCode.xcodeproj -scheme OpenCode
+
+      - name: Test Avi and OpenCode pairing on the hosted simulator
+        working-directory: ios
+        run: |
+          xcodebuild test -project OpenCode.xcodeproj -scheme OpenCode -testPlan Unit \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=latest' \
+            -resultBundlePath "$RUNNER_TEMP/AviTests.xcresult" \
+            -only-testing:OpenCodeTests/AviSurfaceTests \
+            -only-testing:OpenCodeTests/AviFeatureTests \
+            -only-testing:OpenCodeTests/FirstComputerPairingTests \
+            -only-testing:OpenCodeTests/PairingPasteTests \
+            -skipMacroValidation -onlyUsePackageVersionsFromResolvedFile
+
+      - name: Export simulator screenshots from the fixture tests
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/AviTests.xcresult" --output-path "$RUNNER_TEMP/avi-ios-ui"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: avi-ios-ui-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/avi-ios-ui/*.png
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Prepare Apple Distribution identity and profiles when configured on dev
+        if: github.ref == 'refs/heads/dev'
+        env:
+          CERTIFICATE: ${{ secrets.AVI_IOS_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.AVI_IOS_P12_PASSWORD }}
+          APP_PROFILE: ${{ secrets.AVI_IOS_APP_PROFILE_BASE64 }}
+          SHARE_PROFILE: ${{ secrets.AVI_IOS_SHARE_PROFILE_BASE64 }}
+          NOTIFICATIONS_PROFILE: ${{ secrets.AVI_IOS_NOTIFICATIONS_PROFILE_BASE64 }}
+          WIDGETS_PROFILE: ${{ secrets.AVI_IOS_WIDGETS_PROFILE_BASE64 }}
+        run: |
+          if [[ -z "$CERTIFICATE$CERTIFICATE_PASSWORD$APP_PROFILE$SHARE_PROFILE$NOTIFICATIONS_PROFILE$WIDGETS_PROFILE" ]]; then
+            exit 0
+          fi
+          : "${CERTIFICATE:?Missing certificate}" "${CERTIFICATE_PASSWORD:?Missing password}"
+          umask 077
+          keychain="$RUNNER_TEMP/avi.keychain-db"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 10800 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          base64 -D <<< "$CERTIFICATE" > "$RUNNER_TEMP/distribution.p12"
+          security import "$RUNNER_TEMP/distribution.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          unset CERTIFICATE CERTIFICATE_PASSWORD
+          python3 .github/workflows/avi-profiles.py
+
+      - name: Archive for device and package IPA
+        working-directory: ios
+        run: |
+          archive="$RUNNER_TEMP/Avi.xcarchive"
+          if [[ -f "$RUNNER_TEMP/Signing.xcconfig" ]]; then
+            signing=(-xcconfig "$RUNNER_TEMP/Signing.xcconfig")
+          else
+            echo '::warning::Unsigned IPA. Not installable on an iPhone.'
+            signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
+          fi
+          xcodebuild archive -project OpenCode.xcodeproj -scheme OpenCode \
+            -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" \
+            -skipMacroValidation -onlyUsePackageVersionsFromResolvedFile "${signing[@]}"
+
+          cd "$RUNNER_TEMP"
+          mkdir out
+          if [[ -f Signing.xcconfig ]]; then
+            xcodebuild -exportArchive -archivePath "$archive" -exportPath export \
+              -exportOptionsPlist ExportOptions.plist
+            mv export/*.ipa out/avi-signed.ipa
+          else
+            mkdir Payload
+            ditto "$archive/Products/Applications/OpenCode.app" Payload/OpenCode.app
+            ditto -c -k --keepParent Payload out/avi-unsigned.ipa
+          fi
+
+      - name: Validate IPA and extensions
+        id: ipa
+        run: |
+          cd "$RUNNER_TEMP/out"
+          name=avi-unsigned
+          if [[ -f avi-signed.ipa ]]; then name=avi-signed; fi
+          unzip -tq "$name.ipa"
+          ditto -x -k "$name.ipa" ../check
+          app=../check/Payload/OpenCode.app
+          for bundle in "$app" "$app"/PlugIns/OpenCode{Share,Notifications,Widgets}.appex; do
+            executable=$(plutil -extract CFBundleExecutable raw "$bundle/Info.plist")
+            xcrun lipo "$bundle/$executable" -verify_arch arm64
+            if [[ "$name" == avi-signed ]]; then
+              test -s "$bundle/embedded.mobileprovision"
+              codesign --verify --deep --strict "$bundle"
+            fi
+          done
+          shasum -a 256 "$name.ipa" | tee SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Remove temporary Apple signing material
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          if [[ -f avi.keychain-db ]]; then security delete-keychain "$RUNNER_TEMP/avi.keychain-db"; fi
+          rm -f distribution.p12
+          if [[ -f installed-profiles ]]; then
+            while IFS= read -r profile; do rm -f "$profile"; done < installed-profiles
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.ipa.outputs.name }}-ipa-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/out/${{ steps.ipa.outputs.name }}.ipa
+            ${{ runner.temp }}/out/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

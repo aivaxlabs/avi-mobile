@@ -10,6 +10,11 @@ let hotReload = Env.flag("HOT_RELOAD")
 let appStore = Env.flag("APP_STORE")
 let appStoreConditions: Settings = appStore ? .compilationConditions(["APP_STORE"]) : Settings([])
 
+// 2026-12-17: Keel has no binary target dependency. Both modules import the SDK slice;
+// only the host app links the static Go runtime.
+let aviFrameworkPaths = Settings.set("FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]", "$(inherited) \"$(SRCROOT)/Avi.xcframework/ios-arm64\"")
+    <> .set("FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]", "$(inherited) \"$(SRCROOT)/Avi.xcframework/ios-arm64_x86_64-simulator\"")
+
 let platform = Platform.iOS("26.0")
 let signing = Settings.signing(team: "5NZ4Q7NXJ4")
 /// TestFlight builds stay on 9.0.0, far above any App Store version: Apple closes a version
@@ -178,6 +183,8 @@ var openCode = AppTarget(
         <> versioning
         <> .swift(.v6, defaultIsolation: .mainActor, approachableConcurrency: true, opaqueTypeErasure: true)
         <> .appIcon("AppIcon")
+        <> aviFrameworkPaths
+        <> .linkerFlags(["-framework", "Avi", "-lresolv"])
         <> .bridgingHeader("OpenCode/OpenCode-Bridging-Header.h")
         <> appStoreConditions
         <> .set("ENABLE_DEBUG_DYLIB", false)
@@ -348,7 +355,7 @@ let openCodeTests = UnitTestTarget(
     sources: [
         .folder("OpenCodeTests", excludes: ["**/AGENTS.md"] + (appStore ? appStoreExcludedTests : [])),
     ],
-    settings: swift6Main <> nonTestableDebug <> appStoreConditions
+    settings: swift6Main <> nonTestableDebug <> appStoreConditions <> aviFrameworkPaths
 )
 
 let openCodeUITests = UITestTarget(

@@ -1,2 +1,4 @@
 .DS_Store
 node_modules/
+/android/app/libs/avi.aar
+/android/app/libs/avi-sources.jar

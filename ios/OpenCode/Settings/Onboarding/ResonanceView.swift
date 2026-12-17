@@ -283,9 +283,8 @@ private struct ResonanceOnboardingPage: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-  /// The design's steps end 150 pt above the screen's bottom: the actions'
-  /// 28 pt inset, their 100 pt, and the 22 pt between them.
-  private static let stepsBottom: CGFloat = 150
+  @State private var showsAvi = false
+  private static let stepsBottom: CGFloat = 200
 
   var body: some View {
     if dynamicTypeSize.isAccessibilitySize {
@@ -325,6 +324,9 @@ private struct ResonanceOnboardingPage: View {
   @ViewBuilder private var actions: some View {
     ResonancePrimaryButton("Scan Code", glyph: .scan, palette: palette, action: onScan)
     ResonanceQuietButton("Add Server Manually", palette: palette, action: onAddManually)
+    ResonanceQuietButton("Avi App", palette: palette) { showsAvi = true }
+      .accessibilityIdentifier("onboarding-avi")
+      .fullScreenCover(isPresented: $showsAvi) { AviView() }
   }
 
   /// Title, the Desktop/CLI choice and its steps: the title's 31 pt line box,

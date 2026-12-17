@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref_name == 'dev' || github.ref_name == 'production'
+    if: github.repository == 'anomalyco/opencode-mobile' && (github.ref_name == 'dev' || github.ref_name == 'production')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:

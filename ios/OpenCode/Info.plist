@@ -106,7 +106,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Share where you are with a session when you choose Location from the + menu.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Dictate messages on device, and talk with OpenCode in voice calls. Call audio goes to the voice provider your calls use, such as OpenAI or Google.</string>
+	<string>Record audio to send to an Avi model, dictate OpenCode messages on device, or talk with OpenCode in voice calls. Call audio goes to the voice provider your calls use, such as OpenAI or Google.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to the OpenCode server running on a computer on your network.</string>
 	<key>NSSupportsLiveActivities</key>

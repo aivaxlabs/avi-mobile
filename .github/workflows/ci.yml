@@ -1,6 +1,6 @@
 # Checks every pull request and push to dev. A changes job decides which projects to check, so a
 # relay-only change doesn't build Android. Nothing here holds a secret or an OIDC token. A push to
-# dev that touches android/ also publishes the debug APK as the rolling android/dev-latest
+# dev that touches android/ in the upstream repository also publishes the debug APK as the rolling android/dev-latest
 # pre-release. Releases are android-release.yml and ios-release.yml (iOS builds in Xcode Cloud).
 name: CI
 
@@ -41,13 +41,13 @@ jobs:
             files=$(git diff --name-only "$BASE" HEAD)
           fi
           has() { [ "$files" = all ] || grep -qE "$1" <<< "$files"; }
-          if has '^(android/|\.github/(gradle/|workflows/ci\.yml))'; then echo android=true >> "$GITHUB_OUTPUT"; fi
+          if has '^(android/|packages/avi/|\.github/(gradle/|workflows/ci\.yml))'; then echo android=true >> "$GITHUB_OUTPUT"; fi
           if has '^(relay/|\.github/workflows/ci\.yml)'; then echo relay=true >> "$GITHUB_OUTPUT"; fi
 
   android:
     needs: changes
     if: needs.changes.outputs.android == 'true'
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       OC_VERSION_CODE: ${{ github.run_number }}
@@ -78,6 +78,17 @@ jobs:
 
       - name: Prefer Google's Maven Central mirror
         run: install -Dm644 .github/gradle/maven-mirror.init.gradle.kts "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-mirror.init.gradle.kts"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+
+      - name: Test and bind Avi for Android
+        working-directory: packages/avi
+        run: |
+          go test ./...
+          bash build.sh android
 
       - name: Check (translations, assemble, lint, unit tests)
         working-directory: android
@@ -124,7 +135,7 @@ jobs:
 
   android-dev-latest:
     needs: [changes, android]
-    if: github.ref == 'refs/heads/dev' && github.event_name == 'push' && needs.changes.outputs.android == 'true'
+    if: github.repository == 'anomalyco/opencode-mobile' && github.ref == 'refs/heads/dev' && github.event_name == 'push' && needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write

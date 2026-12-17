@@ -244,6 +244,12 @@ fun SettingsPageScaffold(
     }
 }
 
+@Composable
+internal fun aviLauncher(): () -> Unit {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return { context.startActivity(android.content.Intent("ai.opencode.app.OPEN_AVI").setPackage(context.packageName)) }
+}
+
 /** Settings' root page. */
 @Composable
 private fun SettingsRootPage(store: SettingsStore) {
@@ -251,6 +257,7 @@ private fun SettingsRootPage(store: SettingsStore) {
     val developerMode by remember { shared(SharedKeys.developerMode).flow }.collectAsState()
     val hideModels by remember { shared(ExperimentalFeature.hideModels.key).flow }.collectAsState()
     val notificationPermission by store.observe { it.notifications.permission }
+    val openAvi = aviLauncher()
     val returnFocus = rememberSettingsReturnFocus(store, page = null)
     val push = { page: SettingsPage ->
         returnFocus.opened(page)
@@ -269,6 +276,8 @@ private fun SettingsRootPage(store: SettingsStore) {
             }
             // Preferences: Appearance, Language, Sessions, Models, Voice and Notifications.
             settingsSection(key = "preferences") {
+                SettingsRow(stringResource(R.string.settings_avi), "globe", SettingsTint.Blue) { openAvi() }
+                SettingsDivider(inset = true)
                 SettingsRow(stringResource(R.string.settings_appearance_title), "paintpalette.fill", SettingsTint.Purple, modifier = returnFocus.on(SettingsPage.Appearance)) {
                     push(SettingsPage.Appearance)
                 }

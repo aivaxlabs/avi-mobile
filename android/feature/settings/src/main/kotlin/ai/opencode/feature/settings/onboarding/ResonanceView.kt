@@ -321,6 +321,7 @@ private fun ResonanceOnboardingPage(
     onOverflow: () -> Unit,
     onTextTop: (Float) -> Unit,
 ) {
+    val openAvi = ai.opencode.feature.settings.aviLauncher()
     val actions: @Composable () -> Unit = {
         ResonanceActions {
             ResonancePrimaryButton(
@@ -330,6 +331,7 @@ private fun ResonanceOnboardingPage(
                 symbol = SFSymbol.QrcodeViewfinder,
             )
             ResonanceQuietButton(stringResource(R.string.settings_resonance_add_manually), palette, onClick = { send(ResonanceFeature.Action.AddManuallyTapped) })
+            ResonanceQuietButton(stringResource(R.string.settings_avi), palette, onClick = openAvi)
         }
     }
     val cancel = stringResource(CoreR.string.common_cancel)
@@ -363,6 +365,7 @@ private fun ResonanceOnboardingPage(
                     symbol = SFSymbol.QrcodeViewfinder,
                 )
                 ResonanceQuietButton(stringResource(R.string.settings_resonance_add_manually), palette, onClick = { send(ResonanceFeature.Action.AddManuallyTapped) })
+                ResonanceQuietButton(stringResource(R.string.settings_avi), palette, onClick = openAvi)
             },
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {

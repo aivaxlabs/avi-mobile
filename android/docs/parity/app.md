@@ -96,3 +96,16 @@ routes for a given roster, and `AppWideWork` follows the store, not the window, 
 has its own store, so live behaviour is unchanged). No behaviour bugs found.
 
 Total: 158 `:app` tests (`./gradlew :app:testDebugUnitTest`), all passing.
+
+## Avi App (`:app`, `ai.opencode.app.avi`)
+
+| iOS source under `OpenCode/Avi/` | Android counterpart | Platform choices |
+| --- | --- | --- |
+| `AviModels.swift`, `AviSession.swift` | `AviBridge.kt` | Go `avi.aar`; one serial session per activity; independent `SharedKey.keychain` entry. |
+| `AviFeature.swift` | `AviFeature.kt` | Native store; no automatic retry of mutations, in-memory drafts. |
+| `AviView.swift` | `AviActivity.kt` | Non-exported activity from both onboarding layouts and Settings, CameraX scanner with explicit HTTPS origin confirmation, grouped sidebar, read-only Server. |
+| `AviServices.swift` | `AviAudio.kt`, `AviActivity.kt` | AudioRecord to PCM16 16 kHz mono WAV, up to 5 MiB. Local notifications only while the activity session is alive, with opt-in and OS permission. No push relay. |
+| `AviConversation.swift`, `AviTranscript.swift`, `AviMessageBody.swift` | `AviConversation.kt`, `AviMessageBody.kt` | Compose model slider, Advanced list, permission and mode menus, side chats, reverse LazyColumn, assistant visualization leaf. |
+| `OpenCodeTests/AviFeatureTests.swift` | `AviFeatureTests.kt` | JVM coverage for pairing validation, WAV framing, capabilities, local notifications, drafts and send failure. |
+
+Build the generated `app/libs/avi.aar` first (see repository `BUILD-AVI.md`). On a device check QR/camera denial, key restoration and removal, microphone and notifications, TalkBack, large fonts and a 1280 × 800 dp landscape dual pane. Leaving Avi App closes its session without changing the OpenCode server.

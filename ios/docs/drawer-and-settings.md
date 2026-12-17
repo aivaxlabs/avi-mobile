@@ -20,6 +20,33 @@ request arrives or an open/reply is in flight. Ordinary navigation leaves that
 coordinator idle. Navigation passes Home's clock lazily through state helpers;
 only retargeting a call reads it to timestamp the move.
 
+## Avi App
+
+Open **Avi App** on the onboarding page or from Settings. This full-screen session
+is independent of the OpenCode server list. Scan the one-time code from Desktop’s
+Avi App settings (or paste the QR JSON), verify the displayed HTTPS origin and
+confirm. Alternatively, enter the tunnel’s HTTPS origin and an Avi API key. Only
+the most recent credential is retained in this device’s Keychain. **Disconnect**
+leaves it for **Reconnect**; **Forget credential** deletes the local copy.
+
+The sidebar groups bots and projects; **Server** shows profiles, global MCP and
+skills when advertised. Use the model button for configured levels or **Advanced**
+for a provider/model and reasoning effort. Choose a mode, or change permission
+from **+**. The speech bubble menu creates and switches side chats. **Back to parent**
+returns to the main chat without deleting the side chat. The mic
+on audio models records up to 150 seconds of mono PCM16 WAV at 16 kHz, without
+speech synthesis or transcription. Stop to attach, remove or send. Drafts remain
+in memory only until disconnect. Local notification opt-in requires `sidebar:status` and lasts for this session;
+alerts depend on the live connection, not APNs. Respond to approvals and questions
+on Avi Desktop. iOS suspension can delay or prevent alerts.
+
+On macOS, generate the static bridge before building, and regenerate after changes
+in `packages/avi`: from `ios/`, run `bash ../packages/avi/build.sh ios` on the
+build worker. `Project.swift` links the device/simulator slices without embedding.
+Run `~/bin/mac-sim-lease -- scripts/test-tier.sh smoke` and the settings area tier;
+verify camera, notifications, recording, reconnection and credential removal on device.
+See [the native bridge contract](../../packages/avi/bridge.md).
+
 ## Servers
 
 - The first run (no saved servers) is the Resonance onboarding (see First Run below).

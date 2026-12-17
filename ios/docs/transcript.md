@@ -73,6 +73,19 @@ change must keep, and the tests that pin them.
   3 pt leading on fenced code blocks; 16 pt paragraph gap; and Used N and Working kept
   at 17 pt body size.
 
+## Avi assistant replies
+
+`AviMessageBody` runs the shared `packages/avi/visual.go` projection off the main
+thread, then uses `MarkdownBlocksView` for prose, tables, Mermaid and math. The
+renderer receives no server credentials. Image blocks fall back to source, and
+file references and mentions are labels, not host actions. Native cards draw bar,
+line, pie and progress charts with text values, colored diffs, callouts, findings,
+quoted messages, copyable text, file excerpts, tabs and collapsed secrets/asides.
+Inline callouts and secrets break the paragraph into cards; an aside opens at its
+definition, not in a separate panel. Secrets are presentation only: the original
+text is retained. Invalid directives and fenced examples remain Markdown; a
+message beyond the rendering budget falls back to plain text.
+
 ## Markdown
 
 - Image link previews add thumbnails under prose blocks with complete direct-image

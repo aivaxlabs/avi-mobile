@@ -57,6 +57,7 @@ android {
 }
 
 dependencies {
+    implementation(files("libs/avi.aar"))
     implementation(project(":core"))
     implementation(project(":server"))
     implementation(project(":feature:session"))
@@ -82,6 +83,8 @@ dependencies {
     testImplementation(testFixtures(project(":server")))
     // AppWideWorkTests: real window stores, whose sends need Android's main looper.
     testImplementation(libs.robolectric)
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
     constraints {
         implementation(libs.androidx.fragment) {
             because("Firebase Messaging's Play services pull in fragment 1.1.0, which Google Play flags as outdated")

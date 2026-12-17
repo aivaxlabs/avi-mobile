@@ -57,8 +57,17 @@ struct SessionSettingsView: View {
     .renameServerAlert($renamingServer) { _, name in onRenameServer(name) }
   }
 
+  @State private var showsAvi = false
+
   private var page: some View {
     List {
+      Section {
+        Button { showsAvi = true } label: {
+          SettingsRow("Avi App", symbol: "desktopcomputer", color: .indigo, value: "")
+        }
+        .accessibilityIdentifier("settings-avi")
+        .fullScreenCover(isPresented: $showsAvi) { AviView() }
+      }
       Section {
         ConnectionCard(
           server: server,

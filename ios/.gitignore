@@ -1,5 +1,6 @@
 .DS_Store
 DerivedData/
+/Avi.xcframework/
 .lab-build*/
 .lab-output/
 __pycache__/
