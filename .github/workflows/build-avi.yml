@@ -187,7 +187,8 @@ jobs:
           retention-days: 7
 
   ios:
-    if: inputs.platform != 'android'
+    # 2026-12-17: Only the push immediately after build 9 publishes the approved preview without a rebuild.
+    if: inputs.platform != 'android' && github.event.before != '246a6309ffbdaf8c1abe937a4870e24621c20260'
     environment: ${{ github.ref == 'refs/heads/dev' && 'avi-signing' || 'avi-unsigned' }}
     runs-on: macos-26-intel
     outputs:
@@ -324,6 +325,64 @@ jobs:
           path: ${{ runner.temp }}/Avi.tar
           if-no-files-found: error
           retention-days: 7
+
+  # 2026-12-17: ARM runners were unavailable. This first publication is limited to the reviewed
+  # build 9 IPA; all subsequent builds still require the simulator in the normal altstore job.
+  classic-preview-9:
+    if: >-
+      github.repository == 'aivaxlabs/avi-mobile' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/avi-orpc-validation' &&
+      github.event.before == '246a6309ffbdaf8c1abe937a4870e24621c20260'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    concurrency: avi-altstore-classic
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 246a6309ffbdaf8c1abe937a4870e24621c20260
+          persist-credentials: false
+          sparse-checkout: .github/altstore
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50168144139
+          artifact-ids: '17174705844'
+          merge-multiple: true
+          path: classic
+      - name: Verify the approved archive and prepare the preview
+        working-directory: classic
+        run: |
+          echo '470b8abe6625925a4a3c250bd5a4eae9913af0955f25112e839fd2e7bb3eb5c9  avi-unsigned.ipa' | sha256sum -c -
+          python3 -m unittest discover -s ../.github/altstore
+          python3 ../.github/altstore/source.py avi-unsigned.ipa 9 1
+          jq '.apps[0].versions[0].localizedDescription = "Preview 1.0.9: not yet tested on a simulator or iPhone."' source.json > preview.json
+          mv preview.json source.json
+      - name: Publish the first Classic source without replacing existing assets
+        working-directory: classic
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          current=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)
+          test "$current" = "$GITHUB_SHA"
+          url=$(jq -er .sourceURL source.json)
+          # 2026-12-17: Resume an interrupted upload only for this exact prerelease and IPA.
+          if gh release view altstore --json isPrerelease,targetCommitish > release.json; then
+            jq -e '.isPrerelease and .targetCommitish == "246a6309ffbdaf8c1abe937a4870e24621c20260"' release.json
+          else
+            gh release create altstore Avi-9-1.ipa --target 246a6309ffbdaf8c1abe937a4870e24621c20260 \
+              --prerelease --latest=false --title 'Avi Mobile · AltStore Classic' \
+              --notes "AltStore Classic (iOS 26+): $url — Preview 1.0.9 was published without simulator or iPhone testing."
+          fi
+          curl -fsSL --retry 4 --retry-all-errors "$(jq -er '.apps[0].versions[0].downloadURL' source.json)" -o public.ipa
+          cmp Avi-9-1.ipa public.ipa
+          gh release upload altstore source.json
+          curl -fsSL --retry 4 --retry-all-errors "$url" -o public.json
+          cmp source.json public.json
+          echo "AltStore Classic source: $url" >> "$GITHUB_STEP_SUMMARY"
 
   altstore:
     needs: [ios, ios-simulator]
