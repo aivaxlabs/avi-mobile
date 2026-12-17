@@ -172,6 +172,8 @@ jobs:
             -only-testing:OpenCodeTests/AviFeatureTests \
             -only-testing:OpenCodeTests/FirstComputerPairingTests \
             -only-testing:OpenCodeTests/PairingPasteTests \
+            '-only-testing:OpenCodeTests/ComposerAutocompleteTests/sendingSlashCommandChipCallsSendCommandEndpoint()' \
+            '-only-testing:OpenCodeTests/ComposerAutocompleteTests/commandFailureRestoresDraftChipsAndAttachmentsAndUsesClientSessionID()' \
             -skipMacroValidation -onlyUsePackageVersionsFromResolvedFile
 
       - name: Export simulator screenshots from the fixture tests

@@ -163,7 +163,6 @@ nonisolated struct ComposerAutocompleteState: Equatable, Sendable {
   }
 }
 
-@CasePathable
 nonisolated enum ComposerAutocompleteAction: Equatable, Sendable {
   case catalogLoaded(
     directoryKey: String,

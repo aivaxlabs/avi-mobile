@@ -477,7 +477,7 @@ struct ComposerAutocompleteTests {
       $0.draft = ""
       $0.autocomplete.chips = []
     }
-    await store.receive(\.autocomplete.commandFinished)
+    await store.receive(\.autocomplete, .commandFinished(.success(session.id)))
     await store.skipInFlightEffects()
 
     let sent = capturedCommand.withLock { $0 }
@@ -583,6 +583,10 @@ struct ComposerAutocompleteTests {
       }
     )
 
+    let failure = ComposerCommandFailure(
+      error: OpenCodeClientError(message: "Couldn’t run command", statusCode: 400),
+      draft: store.state.draftState
+    )
     await store.send(.sendTapped) {
       $0.draft = ""
       $0.pendingAttachments = []
@@ -590,7 +594,7 @@ struct ComposerAutocompleteTests {
       $0.isAwaitingReply = true
     }
     await store.receive(\.sessionCreated)
-    await store.receive(\.autocomplete.commandFinished) {
+    await store.receive(\.autocomplete, .commandFinished(.failure(failure))) {
       $0.isAwaitingReply = false
       $0.draft = "/review check @kit-motion"
       $0.pendingAttachments = [attachment]
