@@ -187,8 +187,8 @@ jobs:
           retention-days: 7
 
   ios:
-    # 2026-12-17: Only the push immediately after build 9 publishes the approved preview without a rebuild.
-    if: inputs.platform != 'android' && github.event.before != '246a6309ffbdaf8c1abe937a4870e24621c20260'
+    # 2026-12-17: Only this publication retry reuses build 9 instead of rebuilding the app.
+    if: inputs.platform != 'android' && github.event.before != '18d44994a85c6097342d0ac103061b9aec2c205b'
     environment: ${{ github.ref == 'refs/heads/dev' && 'avi-signing' || 'avi-unsigned' }}
     runs-on: macos-26-intel
     outputs:
@@ -332,7 +332,7 @@ jobs:
     if: >-
       github.repository == 'aivaxlabs/avi-mobile' && github.event_name == 'push' &&
       github.ref == 'refs/heads/avi-orpc-validation' &&
-      github.event.before == '246a6309ffbdaf8c1abe937a4870e24621c20260'
+      github.event.before == '18d44994a85c6097342d0ac103061b9aec2c205b'
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -371,9 +371,10 @@ jobs:
           url=$(jq -er .sourceURL source.json)
           # 2026-12-17: Resume an interrupted upload only for this exact prerelease and IPA.
           if gh release view altstore --json isPrerelease,targetCommitish > release.json; then
-            jq -e '.isPrerelease and .targetCommitish == "246a6309ffbdaf8c1abe937a4870e24621c20260"' release.json
+            jq -e --arg sha "$GITHUB_SHA" '.isPrerelease and .targetCommitish == $sha' release.json
           else
-            gh release create altstore Avi-9-1.ipa --target 246a6309ffbdaf8c1abe937a4870e24621c20260 \
+            # 2026-12-17: Tag the workflow head; Actions rejected tagging the earlier build commit (403).
+            gh release create altstore Avi-9-1.ipa --target "$GITHUB_SHA" \
               --prerelease --latest=false --title 'Avi Mobile · AltStore Classic' \
               --notes "AltStore Classic (iOS 26+): $url — Preview 1.0.9 was published without simulator or iPhone testing."
           fi
