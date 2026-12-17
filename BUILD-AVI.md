@@ -1,6 +1,6 @@
 # Build Avi Mobile
 
-Once [build-avi.yml](.github/workflows/build-avi.yml) is on the default branch (`dev`), open **Actions → Build Avi Mobile → Run workflow**. Choose `both`, `android` or `ios`. GitHub must allow Actions and hosted Linux/macOS runners for the fork. A push to the dedicated `avi-orpc-validation` branch also runs both unsigned builds without changing `dev`. Both jobs run the shared tests and focused Avi and OpenCode pairing tests before packaging. Only pushes to the validation branch in `aivaxlabs/avi-mobile` can update the public `altstore` prerelease after iOS succeeds. This does not publish to stores or deploy the relay. The inherited release, debug pre-release and relay publication jobs are restricted to the upstream repository.
+Once [build-avi.yml](.github/workflows/build-avi.yml) is on the default branch (`dev`), open **Actions → Build Avi Mobile → Run workflow**. The default is `ios`. Select `android` or `both` explicitly to build the APK. GitHub must allow Actions and hosted Linux/macOS runners for the fork. Pushes to `avi-orpc-validation` run only the unsigned iOS build and its AltStore publication, without changing `dev`. Both jobs run the shared tests and focused Avi and OpenCode pairing tests before packaging. Only pushes to the validation branch in `aivaxlabs/avi-mobile` can update the public `altstore` prerelease after iOS succeeds. This does not publish to stores or deploy the relay. The inherited release, debug pre-release and relay publication jobs are restricted to the upstream repository.
 
 Download each successful job's ZIP under **Artifacts** within seven days. Extract it and run `shasum -a 256 -c SHA256SUMS` (or `sha256sum -c SHA256SUMS`) in the extracted folder. Compare with the workflow summary.
 
@@ -60,7 +60,7 @@ From the repository root, use Go 1.26 and the relevant platform tools. Rebuild t
 
 Output: `android/app/build/outputs/apk/release/app-release-unsigned.apk`. CI checks ZIP integrity, manifest, DEX, arm64 Go JNI library, alignment and, when signed, `apksigner verify`.
 
-**iOS** — Mac with Xcode 27 and device SDK, iOS deployment target 26:
+**iOS** — Mac with the default Xcode on GitHub’s `macos-26` runner and device SDK, iOS deployment target 26:
 
 ```bash
 (cd packages/avi && go test ./... && bash build.sh ios)

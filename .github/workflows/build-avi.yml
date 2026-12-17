@@ -8,8 +8,8 @@ on:
       platform:
         type: choice
         description: Build for
-        options: [both, android, ios]
-        default: both
+        options: [ios, android, both]
+        default: ios
 
 permissions:
   contents: read
@@ -20,7 +20,7 @@ defaults:
 
 jobs:
   android:
-    if: inputs.platform != 'ios'
+    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'android' || inputs.platform == 'both')
     environment: ${{ github.ref == 'refs/heads/dev' && 'avi-signing' || 'avi-unsigned' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -122,7 +122,7 @@ jobs:
   ios:
     if: inputs.platform != 'android'
     environment: ${{ github.ref == 'refs/heads/dev' && 'avi-signing' || 'avi-unsigned' }}
-    runs-on: xcode-27
+    runs-on: macos-26
     outputs:
       ipa-artifact: ${{ steps.upload-ipa.outputs.artifact-id }}
     timeout-minutes: 120
