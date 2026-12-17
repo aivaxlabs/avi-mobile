@@ -111,7 +111,12 @@ extension SessionView {
     }
     .photosPicker(
       isPresented: $showsAllPhotos,
-      selection: Binding(get: { allPhotosSelection }, set: receiveAllPhotos),
+      // 2026-12-17: Swift 6.3.3 crashes emitting the single-argument PhotosPickerItem setter.
+      // Use the transaction overload until the direct method reference archives on that toolchain.
+      selection: Binding(
+        get: { allPhotosSelection },
+        set: { items, _ in receiveAllPhotos(items) }
+      ),
       maxSelectionCount: AttachmentPickerButton.maxPhotoSelection,
       selectionBehavior: .ordered,
       matching: store.supportsFileUploads ? .any(of: [.images, .videos]) : .images,
