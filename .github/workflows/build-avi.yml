@@ -122,7 +122,7 @@ jobs:
   ios:
     if: inputs.platform != 'android'
     environment: ${{ github.ref == 'refs/heads/dev' && 'avi-signing' || 'avi-unsigned' }}
-    runs-on: macos-26
+    runs-on: macos-26-intel
     outputs:
       ipa-artifact: ${{ steps.upload-ipa.outputs.artifact-id }}
     timeout-minutes: 120
@@ -160,8 +160,9 @@ jobs:
              | select((.key | split("iOS-")[1] | split("-")[0] | tonumber) >= 26)
              | .value[] | select(.name | startswith("iPhone"))]
             | sort_by(.name | endswith("Pro Max")) | last.udid')
+          # 2026-12-17: Project.swift excludes x86_64 in Debug. Allow it only for the Intel simulator test.
           xcodebuild test -project OpenCode.xcodeproj -scheme OpenCode -testPlan Unit \
-            -destination "platform=iOS Simulator,id=$simulator" \
+            -destination "platform=iOS Simulator,id=$simulator" EXCLUDED_ARCHS= \
             -resultBundlePath "$RUNNER_TEMP/AviTests.xcresult" \
             -only-testing:OpenCodeTests/AviSurfaceTests \
             -only-testing:OpenCodeTests/AviFeatureTests \

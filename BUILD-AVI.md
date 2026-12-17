@@ -60,7 +60,7 @@ From the repository root, use Go 1.26 and the relevant platform tools. Rebuild t
 
 Output: `android/app/build/outputs/apk/release/app-release-unsigned.apk`. CI checks ZIP integrity, manifest, DEX, arm64 Go JNI library, alignment and, when signed, `apksigner verify`.
 
-**iOS** — Mac with the default Xcode on GitHub’s `macos-26` runner and device SDK, iOS deployment target 26:
+**iOS** — Mac with the default Xcode on GitHub’s `macos-26-intel` runner and device SDK, iOS deployment target 26:
 
 ```bash
 (cd packages/avi && go test ./... && bash build.sh ios)
