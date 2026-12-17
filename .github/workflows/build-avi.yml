@@ -119,12 +119,78 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  # 2026-12-17: RuneKit ships only arm64 simulator binaries. Intel can still archive for iPhone.
+  ios-simulator:
+    needs: ios
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      APP_STORE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.ios.outputs.bindings-artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+
+      - name: Generate Keel project and select a supported iPhone
+        id: simulator
+        working-directory: ios
+        run: |
+          xcodebuild -version
+          tar -xf "$RUNNER_TEMP/Avi.tar"
+          scripts/ensure-project.sh
+          xcodebuild -resolvePackageDependencies -project OpenCode.xcodeproj -scheme OpenCode
+
+          # 2026-12-17: simctl also lists devices that the scheme cannot run on.
+          destinations=$(xcodebuild -showdestinations -project OpenCode.xcodeproj -scheme OpenCode \
+            -configuration Debug -onlyUsePackageVersionsFromResolvedFile)
+          echo "$destinations"
+          available=$(sed -n '/Available destinations for/,/Ineligible destinations for/p' <<< "$destinations")
+          simulator=$(xcrun simctl list devices available --json | jq -er --arg available "$available" '
+            [.devices | to_entries[] | select(.key | contains("SimRuntime.iOS-"))
+             | select((.key | split("iOS-")[1] | split("-")[0] | tonumber) >= 26)
+             | .value[] | select(.name | startswith("iPhone"))
+             | select(.udid as $id | $available | contains($id))]
+            | sort_by(.name | endswith("Pro Max")) | last.udid
+            // error("OpenCode has no eligible iOS 26+ iPhone simulator")')
+          echo "udid=$simulator" >> "$GITHUB_OUTPUT"
+
+      - name: Test Avi and OpenCode pairing on the hosted simulator
+        working-directory: ios
+        env:
+          SIMULATOR: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcodebuild test -project OpenCode.xcodeproj -scheme OpenCode -testPlan Unit \
+            -destination "platform=iOS Simulator,id=$SIMULATOR" \
+            -resultBundlePath "$RUNNER_TEMP/AviTests.xcresult" \
+            -only-testing:OpenCodeTests/AviSurfaceTests \
+            -only-testing:OpenCodeTests/AviFeatureTests \
+            -only-testing:OpenCodeTests/FirstComputerPairingTests \
+            -only-testing:OpenCodeTests/PairingPasteTests \
+            -skipMacroValidation -onlyUsePackageVersionsFromResolvedFile
+
+      - name: Export simulator screenshots from the fixture tests
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/AviTests.xcresult" --output-path "$RUNNER_TEMP/avi-ios-ui"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: avi-ios-ui-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/avi-ios-ui/*.png
+          if-no-files-found: error
+          retention-days: 7
+
   ios:
     if: inputs.platform != 'android'
     environment: ${{ github.ref == 'refs/heads/dev' && 'avi-signing' || 'avi-unsigned' }}
     runs-on: macos-26-intel
     outputs:
       ipa-artifact: ${{ steps.upload-ipa.outputs.artifact-id }}
+      bindings-artifact: ${{ steps.upload-bindings.outputs.artifact-id }}
     timeout-minutes: 120
     env:
       APP_STORE: '1'
@@ -151,34 +217,6 @@ jobs:
         run: |
           scripts/ensure-project.sh
           xcodebuild -resolvePackageDependencies -project OpenCode.xcodeproj -scheme OpenCode
-
-      - name: Test Avi and OpenCode pairing on the hosted simulator
-        working-directory: ios
-        run: |
-          simulator=$(xcrun simctl list devices available --json | jq -er '
-            [.devices | to_entries[] | select(.key | contains("SimRuntime.iOS-"))
-             | select((.key | split("iOS-")[1] | split("-")[0] | tonumber) >= 26)
-             | .value[] | select(.name | startswith("iPhone"))]
-            | sort_by(.name | endswith("Pro Max")) | last.udid')
-          # 2026-12-17: Project.swift excludes x86_64 in Debug. Allow it only for the Intel simulator test.
-          xcodebuild test -project OpenCode.xcodeproj -scheme OpenCode -testPlan Unit \
-            -destination "platform=iOS Simulator,id=$simulator" EXCLUDED_ARCHS= \
-            -resultBundlePath "$RUNNER_TEMP/AviTests.xcresult" \
-            -only-testing:OpenCodeTests/AviSurfaceTests \
-            -only-testing:OpenCodeTests/AviFeatureTests \
-            -only-testing:OpenCodeTests/FirstComputerPairingTests \
-            -only-testing:OpenCodeTests/PairingPasteTests \
-            -skipMacroValidation -onlyUsePackageVersionsFromResolvedFile
-
-      - name: Export simulator screenshots from the fixture tests
-        run: |
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/AviTests.xcresult" --output-path "$RUNNER_TEMP/avi-ios-ui"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: avi-ios-ui-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/avi-ios-ui/*.png
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Prepare Apple Distribution identity and profiles when configured on dev
         if: github.ref == 'refs/heads/dev'
@@ -274,8 +312,19 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+      - name: Preserve the generated framework for simulator tests
+        working-directory: ios
+        run: tar -cf "$RUNNER_TEMP/Avi.tar" Avi.xcframework
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload-bindings
+        with:
+          name: avi-ios-bindings-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/Avi.tar
+          if-no-files-found: error
+          retention-days: 7
+
   altstore:
-    needs: ios
+    needs: [ios, ios-simulator]
     if: github.repository == 'aivaxlabs/avi-mobile' && github.event_name == 'push' && github.ref == 'refs/heads/avi-orpc-validation'
     runs-on: ubuntu-24.04
     permissions:
